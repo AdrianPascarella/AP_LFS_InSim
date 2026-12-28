@@ -49,7 +49,11 @@ class Plugins:
                     f"{_name(plugin)} is already in use with {made_with}, not {options}"
                 )
             return instance  # type: ignore[return-value]  # stored under the plugin that made it
-        instance = plugin(self._insim, **options)
+        try:
+            instance = plugin(self._insim, **options)
+        except BaseException:
+            self._made.pop(plugin, None)  # Plugin.__init__ had adopted it: it is not in use
+            raise
         self._made[plugin] = (instance, options)
         return instance
 

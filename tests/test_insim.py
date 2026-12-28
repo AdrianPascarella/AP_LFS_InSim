@@ -162,7 +162,7 @@ def test_a_failing_async_handler_is_logged(caplog: pytest.LogCaptureFixture) -> 
     record = _logged_by_us(caplog)
     assert record is not None
     assert "broken" in record.getMessage()
-    assert record.exc_info is not None
+    assert record.exc_info
     assert "bug in the async handler" in str(record.exc_info[1])
 
 

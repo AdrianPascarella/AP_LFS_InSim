@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 import pytest
 
-from lfs_insim import Command, Commands, InSim
+from lfs_insim import Command, Commands, InSim, Plugin
 from lfs_insim.packets import IS_ISM, IS_NCN, IS_TINY, TINY
 from lfs_insim.state import Roster
 from lfs_insim.testing import FakeLFS
@@ -174,3 +174,22 @@ def test_there_are_240_click_ids() -> None:
 def test_reserving_no_click_ids_is_an_error() -> None:
     with pytest.raises(ValueError, match="count"):
         InSim().reserve_click_ids(0)
+
+
+def test_a_plugin_that_failed_to_start_may_be_used_again() -> None:
+    working: list[bool] = []
+
+    class Fragile(Plugin):
+        def __init__(self, insim: InSim, *, speed: int = 1) -> None:
+            super().__init__(insim)
+            if not working:
+                raise OSError("no settings file")
+            self.speed = speed
+
+    insim = InSim()
+    with pytest.raises(OSError, match="no settings"):
+        insim.use(Fragile, speed=2)
+    working.append(True)
+    fragile = insim.use(Fragile, speed=2)
+    assert fragile.speed == 2
+    assert insim.use(Fragile) is fragile

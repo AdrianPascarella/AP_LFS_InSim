@@ -9,10 +9,8 @@ import asyncio
 
 from lfs_insim import Command, Commands, InSim
 from lfs_insim.packets import IS_ISM, IS_MSL, IS_MSO, IS_MST, IS_MSX, IS_NCN, MSO, TINY
-from lfs_insim.packets._structure import InSimPacket
 from lfs_insim.state import Roster
 from lfs_insim.testing import FakeLFS
-from lfs_insim.text import strip_colours
 
 REMOTE = 4  # IS_NCN.Flags bit 2
 
@@ -21,8 +19,7 @@ class EchoLFS(FakeLFS):
     """A fake LFS that gives the messages back, as the real one does."""
 
     def __init__(self, *, guest: bool = False) -> None:
-        super().__init__()
-        self.me = 1 if guest else 0
+        super().__init__(echo=True)
         self.replies[TINY.NCN] = [IS_NCN(UCID=0, PName="Me", Total=1)]
         if guest:
             self.replies[TINY.ISM] = [IS_ISM(Host=0, HName="testing")]
@@ -31,14 +28,6 @@ class EchoLFS(FakeLFS):
                 IS_NCN(UCID=1, PName="Me", Total=3),
                 IS_NCN(UCID=3, PName="Bob", Total=3, Flags=REMOTE),
             ]
-
-    async def _answer(self, packet: InSimPacket) -> bool:
-        goes_on = await super()._answer(packet)
-        if isinstance(packet, IS_MSL):
-            await self.send(IS_MSO(UserType=MSO.SYSTEM, Msg=strip_colours(packet.Msg)))
-        elif isinstance(packet, IS_MST | IS_MSX):
-            await self.send(typed(strip_colours(packet.Msg), ucid=self.me, user_type=MSO.USER))
-        return goes_on
 
 
 def typed(text: str, *, ucid: int = 0, user_type: int = MSO.PREFIX) -> IS_MSO:

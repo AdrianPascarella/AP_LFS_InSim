@@ -22,6 +22,9 @@ It does only what InSim.txt says LFS does, and what was seen in the real game:
 - other info requests (TINY_NPL...) with what the test put in `replies`, with the same ReqI;
 - TINY_ISM starts in `replies` as in single player: IS_ISM with Host 0 and no name;
 - TINY_CLOSE closes the connection;
+- with `echo`, it gives the program its messages back as IS_MSO, without colours: an IS_MSL as
+  MSO_SYSTEM, and the chat (IS_MST, IS_MSX) as typed by this computer, the connection of
+  `replies[TINY.NCN]` that is not remote (UCID 0 if there is none);
 - with `keepalive`, it sends a blank IS_TINY (TINY_NONE) every `keepalive` seconds;
 - with `timeout`, it closes the connection when nothing arrives for that long (LFS: 70 s).
 
@@ -42,8 +45,23 @@ from types import TracebackType
 from typing import Any, Self, TypeVar, cast
 
 from lfs_insim._stream import PacketStream
-from lfs_insim.packets import IS_ISI, IS_ISM, IS_TINY, IS_VER, TINY
+from lfs_insim.packets import (
+    IS_ISI,
+    IS_ISM,
+    IS_MSL,
+    IS_MSO,
+    IS_MST,
+    IS_MSX,
+    IS_NCN,
+    IS_TINY,
+    IS_VER,
+    MSO,
+    NCNF,
+    TINY,
+)
 from lfs_insim.packets._structure import InSimPacket
+from lfs_insim.packets._text import encode
+from lfs_insim.text import strip_colours
 
 P = TypeVar("P", bound=InSimPacket)
 
@@ -60,6 +78,7 @@ class FakeLFS:
         admin: str = "",
         keepalive: float | None = None,
         timeout: float | None = None,
+        echo: bool = False,
     ) -> None:
         self.version = version
         self.product = product
@@ -67,6 +86,7 @@ class FakeLFS:
         self.admin = admin
         self.keepalive = keepalive
         self.timeout = timeout
+        self.echo = echo
         self.received: list[InSimPacket] = []
         self.connections = 0
         """How many times a program has connected."""
@@ -218,7 +238,19 @@ class FakeLFS:
                 replies = self.replies[TINY(packet.SubT)]
                 answers = (replace(cast(Any, reply), ReqI=packet.ReqI) for reply in replies)
                 await self.send(*answers)
+        elif self.echo and isinstance(packet, IS_MSL):
+            await self.send(IS_MSO(UserType=MSO.SYSTEM, Msg=strip_colours(packet.Msg)))
+        elif self.echo and isinstance(packet, IS_MST | IS_MSX) and packet.Msg[:1] != "/":
+            await self.send(self._typed_here(strip_colours(packet.Msg)))
         return True
+
+    def _typed_here(self, text: str) -> IS_MSO:
+        """A line typed in the chat on this computer."""
+        connections = [c for c in self.replies.get(TINY.NCN, []) if isinstance(c, IS_NCN)]
+        here = next((c for c in connections if not c.Flags & NCNF.REMOTE), IS_NCN(PName="Me"))
+        name = f"{here.PName} : "
+        start = len(encode(name))
+        return IS_MSO(UCID=here.UCID, UserType=MSO.USER, TextStart=start, Msg=name + text)
 
     def _ver(self, req_i: int) -> IS_VER:
         return IS_VER(

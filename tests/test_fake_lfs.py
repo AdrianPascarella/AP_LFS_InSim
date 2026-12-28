@@ -6,7 +6,19 @@ from collections.abc import Awaitable, Callable
 import pytest
 
 from lfs_insim._stream import PacketStream
-from lfs_insim.packets import IS_ISI, IS_MST, IS_TINY, IS_VER, TINY
+from lfs_insim.packets import (
+    IS_ISI,
+    IS_MSL,
+    IS_MSO,
+    IS_MST,
+    IS_MSX,
+    IS_NCN,
+    IS_TINY,
+    IS_VER,
+    MSO,
+    NCNF,
+    TINY,
+)
 from lfs_insim.packets._structure import InSimPacket
 from lfs_insim.testing import FakeLFS
 
@@ -143,5 +155,34 @@ def test_wait_for_returns_each_packet_once() -> None:
         assert (await lfs.wait_for(IS_TINY)).ReqI == 2
         with pytest.raises(TimeoutError):
             await lfs.wait_for(IS_TINY, timeout=0.1)
+
+    run(test)
+
+
+def test_with_echo_it_gives_the_messages_back_as_lfs_does() -> None:
+    async def test(lfs: FakeLFS, client: Client) -> None:
+        lfs.replies[TINY.NCN] = [
+            IS_NCN(UCID=0, PName="host", Flags=NCNF.REMOTE),
+            IS_NCN(UCID=2, PName="Me"),
+        ]
+        await client.send(IS_MSL(Msg="^1only here"))
+        await client.send(IS_MST(Msg="^2hello"))
+        await client.send(IS_MST(Msg="/restart"))  # a command: nobody reads it in the chat
+        await client.send(IS_MSX(Msg="bye"))
+        got = [await client.receive() for _ in range(3)]
+        assert got == [
+            IS_MSO(UserType=MSO.SYSTEM, Msg="only here"),
+            IS_MSO(UCID=2, UserType=MSO.USER, TextStart=5, Msg="Me : hello"),
+            IS_MSO(UCID=2, UserType=MSO.USER, TextStart=5, Msg="Me : bye"),
+        ]
+
+    run(test, echo=True)
+
+
+def test_without_echo_it_does_not() -> None:
+    async def test(lfs: FakeLFS, client: Client) -> None:
+        await client.send(IS_MST(Msg="hello"))
+        await client.send(IS_TINY(ReqI=5, SubT=TINY.PING))
+        assert await client.receive() == IS_TINY(ReqI=5, SubT=TINY.REPLY)
 
     run(test)

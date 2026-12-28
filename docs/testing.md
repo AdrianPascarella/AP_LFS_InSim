@@ -48,6 +48,9 @@ Everything else LFS would do (someone joining, chat, a race starting) your test 
 `lfs.received`, and `await lfs.wait_for(IS_MST)` waits for the next one of a type. `lfs.drop()`
 cuts the connection as if LFS had crashed, to test what happens on reconnecting.
 
+The real LFS also gives your program its own messages back, as `IS_MSO`. `FakeLFS(echo=True)` does
+it too: use it if your program reads the chat, to see that it does not answer itself.
+
 It takes one program at a time; the real LFS takes up to 8.
 
 ## Packets from their bytes

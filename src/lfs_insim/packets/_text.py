@@ -86,7 +86,7 @@ def decode(data: bytes, start: LID = LID.LATIN) -> str:
             run += data[i : i + 2]
             i += 2
             continue
-        if byte == CARET and i + 1 < len(data):
+        if byte == CARET and i + 1 < len(data) and data[i + 1] not in _LEAD_BYTES[current]:
             code = data[i + 1]
             if code in _SWITCHES or code in b"8:":
                 parts.append(run.decode(_CODECS[current], errors="replace"))
@@ -106,8 +106,20 @@ def decode(data: bytes, start: LID = LID.LATIN) -> str:
     return "".join(parts)
 
 
+def _code_page_for(char: str, current: LID) -> LID | None:
+    """The code page to write the character in: the current one if it has it. None if none has."""
+    for lid in (current, *_SEARCH_ORDER):
+        try:
+            char.encode(_CODECS[lid])
+        except UnicodeEncodeError:
+            continue
+        return lid
+    return None
+
+
 def encode(text: str, start: LID = LID.LATIN) -> bytes:
-    """str -> LFS bytes. A switch is added before each character the current code page lacks;
+    """str -> LFS bytes. A switch is added before each character the current code page lacks (and
+    before the caret, if one comes first: "^" and "^C" together would be an escaped caret);
     characters that no code page has become '?'."""
     out = bytearray()
     current = start
@@ -125,18 +137,16 @@ def encode(text: str, start: LID = LID.LATIN) -> bytes:
                 current = LID.LATIN
             i += 2
             continue
-        try:
-            out += char.encode(_CODECS[current])
-        except UnicodeEncodeError:
-            for lid in _SEARCH_ORDER:
-                try:
-                    raw = char.encode(_CODECS[lid])
-                except UnicodeEncodeError:
-                    continue
-                out += b"^" + _LETTERS[lid].encode("ascii") + raw
-                current = lid
-                break
-            else:
-                out += b"?"
+        caret = char == "^" and i + 1 < len(text)
+        if caret:
+            i += 1
+            char = text[i]
+        lid = _code_page_for(char, current)
+        if lid is not None and lid != current:
+            out += b"^" + _LETTERS[lid].encode("ascii")
+            current = lid
+        if caret:
+            out += b"^"
+        out += b"?" if lid is None else char.encode(_CODECS[lid])
         i += 1
     return bytes(out)

@@ -173,3 +173,17 @@ def test_button_without_caption() -> None:
     assert data[12:] == bytes([65, 66, 67, 0])  # "65-66-67-0 would display button text ABC"
     assert IS_BTN.unpack(data) == IS_BTN(ReqI=1, Text="ABC")
     assert IS_BTN.unpack(IS_BTN(Caption="only").pack()) == IS_BTN(Caption="only")
+
+
+@pytest.mark.parametrize("text", ["^ж", "a^ж^", "ж^é", "^十", "^^ж", "^表", "日^日"])
+def test_a_caret_before_a_character_of_another_code_page_is_kept(text: str) -> None:
+    # "^" and then a switch ("^C") would be read as an escaped caret and a "C".
+    assert decode(encode(text)) == text
+
+
+def test_a_caret_before_every_two_byte_character_is_kept() -> None:
+    for codec in ("cp932", "cp950", "cp936", "cp949"):
+        for raw in (bytes([lead, 0x5E]) for lead in range(0x81, 0xFF)):
+            char = raw.decode(codec, errors="ignore")
+            if len(char) == 1 and not char.isascii():
+                assert decode(encode("^" + char)) == "^" + char

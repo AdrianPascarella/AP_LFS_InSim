@@ -34,6 +34,10 @@
   error is raised.
 - Fixed: `@insim.every(...)` used while connected did not start until the next connection. Now it
   starts at once, as `on_connect` does.
+- Fixed: a `^` before a character of another code page ("^ж") reached LFS as another text.
+- Fixed: a plugin whose `__init__` failed counted as in use, so `insim.use()` with other options
+  was then an error, and without them gave the half made one.
+- `FakeLFS(echo=True)` gives a program its messages back, as the real LFS does.
 - The log says when LFS closes the connection, and any network error while reading is reported.
 
 ## 0.9.2
