@@ -166,7 +166,8 @@ command with another one is seen by everyone.
 
 **While watching a replay**, LFS sends what you type as a system message (`MSO.SYSTEM`, UCID 0,
 the bare text). `Commands` runs it as typed on this computer if it starts with one of your
-commands; any other system message is left alone. If LFS later sends the same line again in the
+commands; any other system message is left alone, and so is every one while LFS is in a server
+(as host or as a guest), where no replay can be loaded. If LFS later sends the same line again in the
 usual form (within a minute), it does not run twice. Chat recorded in the replay keeps the
 connection that typed it: it is not this computer.
 

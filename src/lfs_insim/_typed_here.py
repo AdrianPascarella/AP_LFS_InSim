@@ -17,11 +17,15 @@ COPY_WINDOW = 60.0
 """Seconds during which the usual form of a line run from the SYSTEM form is taken as its copy."""
 
 
-def typed_in_replay(packet: IS_MSO, guest: bool) -> bool:
-    """Whether a SYSTEM message has the form of a line typed here during a replay; never as a
-    guest, where the server's notices come too."""
+def typed_in_replay(packet: IS_MSO, in_no_server: bool) -> bool:
+    """Whether a SYSTEM message has the form of a line typed here during a replay; never in a
+    server, as its host or as a guest: no replay is loaded there, and a notice about someone called
+    "!quit" has the same form."""
     return (
-        packet.UserType == MSO.SYSTEM and packet.UCID == 0 and packet.TextStart == 0 and not guest
+        packet.UserType == MSO.SYSTEM
+        and packet.UCID == 0
+        and packet.TextStart == 0
+        and in_no_server
     )
 
 

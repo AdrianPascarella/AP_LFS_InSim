@@ -308,7 +308,7 @@ class Commands(Plugin):
         if self._is_echo(packet):
             return
         handlers = self._insim._handlers
-        in_replay = typed_in_replay(packet, bool(self._roster.guest))
+        in_replay = typed_in_replay(packet, self._roster._in_no_server)
         if packet.UserType == MSO.SYSTEM and not in_replay:
             return  # LFS's notices
         text = packet.text

@@ -10,6 +10,9 @@
   a command: "Only admins may use !quit", "Use: !speed <kmh>: ...", "Commands of !aic:".
 - Fixed: an answer of `Commands` that did not fit in a message (a long docstring, or a long word
   typed) was lost, and with `errors="raise"` it closed the program. Now it is cut.
+- Fixed: as host, `Commands` could run a notice of LFS as a command of this computer if it started
+  with one ("!quit connected", for someone called "!quit"), since 0.9.2. System messages are now
+  read as commands only when LFS is in no server, neither as host nor as a guest.
 
 ## 0.9.2
 

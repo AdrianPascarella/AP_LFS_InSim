@@ -93,10 +93,11 @@ class Roster(Plugin):
         self._connections: dict[int, Connection] = {}
         self._players: dict[int, Player] = {}
         self._guest = False
+        self._host: bool | None = None  # LFS hosts a server; None until this connection says
         self._local: int | None = None  # the UCID of this computer, from its IS_NCN
         self._ready = asyncio.Event()  # set when everyone has been asked for, on this connection
         self._asking = 0  # refreshes started: only the latest may say the picture is ready
-        insim.on_connect(self._refresh)
+        insim.on_connect(self._connected)
         insim.on_disconnect(self._ready.clear)
         insim.on(IS_ISM)(self._restarted)  # a new host or game: ask again
         insim.on(IS_TINY, TINY.MPE)(self._restarted)
@@ -136,6 +137,15 @@ class Roster(Plugin):
         """
         await self._ready.wait()
 
+    @property
+    def _in_no_server(self) -> bool:
+        """LFS is neither a host nor a guest: only then may a replay be loaded. False until known."""
+        return self._host is False and not self._guest
+
+    async def _connected(self) -> None:
+        self._host = None
+        await self._refresh()
+
     async def _refresh(self) -> None:
         """Forget everything and ask LFS again; the answers go through _before like any packet."""
         self._ready.clear()
@@ -160,7 +170,7 @@ class Roster(Plugin):
         try:
             await self._insim.request.IS_ISM(timeout=1.0)  # handled by _before
         except TimeoutError:
-            self._guest = False  # no answer: nothing says this is someone else's server
+            self._guest = self._host = False  # no answer: nothing says there is a server
         except ConnectionError:
             return False  # the next connection asks again
         return True
@@ -182,10 +192,11 @@ class Roster(Plugin):
         elif isinstance(packet, IS_ISM):
             # In single player LFS answers TINY_ISM with Host 0 too, but with no server name.
             self._guest = packet.Host == ISM.GUEST and bool(packet.HName)
+            self._host = packet.Host != ISM.GUEST
             if not packet.ReqI:
                 self._ready.clear()  # now, not when _restarted runs: ready() must not say yes
         elif isinstance(packet, IS_TINY) and packet.SubT == TINY.MPE:
-            self._guest = False
+            self._guest = self._host = False
             self._ready.clear()
         elif isinstance(packet, IS_NPL):
             self._joined(packet)

@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 
 from lfs_insim import Command, Commands, InSim
 from lfs_insim._typed_here import COPY_WINDOW
-from lfs_insim.packets import IS_ISM, IS_MSL, IS_MSO, IS_MST, IS_MTC, IS_NCN, MSO, TINY
+from lfs_insim.packets import IS_ISM, IS_MSL, IS_MSO, IS_MST, IS_MTC, IS_NCN, IS_TINY, MSO, TINY
 from lfs_insim.state import Roster
 from lfs_insim.testing import FakeLFS
 
@@ -156,6 +156,46 @@ def test_as_guest_system_messages_are_never_commands() -> None:
         assert not _sent(lfs, IS_MSL) and not _sent(lfs, IS_MST)
 
     run(test, insim, as_guest(FakeLFS()))
+
+
+def test_as_host_system_messages_are_never_commands() -> None:
+    # "!kick connected": the notice of someone whose name is a command (P-0114). A replay cannot be
+    # loaded while hosting, so nothing typed here comes in this form.
+    insim, _, got = commands()
+    lfs = FakeLFS()
+    lfs.replies[TINY.ISM] = [IS_ISM(Host=1, HName="mine")]
+    lfs.replies[TINY.NCN] = [IS_NCN(UCID=0, PName="Me", Total=1)]
+
+    async def test(lfs: FakeLFS) -> None:
+        await lfs.send(system("!who connected"), system("!kick"))
+        await asyncio.sleep(0.2)
+        assert got == []
+        # no longer the host: a replay may be loaded now
+        lfs.replies[TINY.ISM] = [IS_ISM(Host=0, HName="")]
+        await lfs.send(IS_TINY(SubT=TINY.MPE), system("!who"))
+        await _until(lambda: got)
+
+    run(test, insim, lfs)
+
+
+def test_system_messages_wait_until_lfs_says_whether_it_is_the_host() -> None:
+    insim, _, got = commands()
+
+    async def main() -> None:
+        async with FakeLFS() as lfs:
+            del lfs.replies[TINY.ISM]  # the answer takes its time
+            insim.port = lfs.port
+            async with insim:
+                await lfs.wait_connected()
+                await _until(lambda: insim.connected)
+                await lfs.send(system("!kick"))
+                await asyncio.sleep(0.1)
+                assert got == []
+                await asyncio.sleep(1.1)  # no answer: nothing says there is a server
+                await lfs.send(system("!kick"))
+                await _until(lambda: got)
+
+    asyncio.run(main())
 
 
 # "/o" as a guest
