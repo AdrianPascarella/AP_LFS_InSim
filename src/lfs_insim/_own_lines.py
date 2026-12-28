@@ -10,10 +10,12 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
+from lfs_insim.packets import _text
 from lfs_insim.text import plain
 
-ECHO_WINDOW = 5.0
-"""Seconds during which a line that comes from LFS may be one that was written."""
+ECHO_WINDOW = 60.0
+"""Seconds during which a line that comes from LFS may be one that was written: LFS may take its
+time (loading a track). Commands looks at every message, so an echo is used up as it comes."""
 
 
 class OwnLines:
@@ -42,5 +44,16 @@ class OwnLines:
 
 
 def _compared(text: str) -> str:
-    """LFS removes the colours (unless ISF.MSO_COLS) and may escape characters: compare without."""
-    return " ".join(plain(text).split())
+    """The text as LFS gives it back: with the characters it has, up to a zero byte. It removes the
+    colours (unless ISF.MSO_COLS) and may escape characters, so both are left out."""
+    kept = _text.decode(_text.encode(text).split(b"\0", 1)[0])
+    return " ".join(plain(kept).split())
+
+
+def shortened(text: str, limit: int) -> str:
+    """The text, cut to end in "..." if it takes more than `limit` bytes in LFS."""
+    if len(_text.encode(text)) <= limit:
+        return text
+    while len(_text.encode(text)) > limit - 3:
+        text = text[:-1]
+    return text.rstrip("^") + "..."

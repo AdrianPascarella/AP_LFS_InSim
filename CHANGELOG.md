@@ -8,6 +8,8 @@
   with `guest_commands="everyone"` a stranger refused an admin command got it run as this computer.
   Now an answer that comes back is recognised, and the ones `Commands` writes no longer start with
   a command: "Only admins may use !quit", "Use: !speed <kmh>: ...", "Commands of !aic:".
+- Fixed: an answer of `Commands` that did not fit in a message (a long docstring, or a long word
+  typed) was lost, and with `errors="raise"` it closed the program. Now it is cut.
 
 ## 0.9.2
 

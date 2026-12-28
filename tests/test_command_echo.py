@@ -45,7 +45,9 @@ def typed(text: str, *, ucid: int = 0, user_type: int = MSO.PREFIX) -> IS_MSO:
     return IS_MSO(UCID=ucid, UserType=user_type, TextStart=5, Msg=f"Me : {text}")
 
 
-def chat(*lines: IS_MSO, guest: bool = False) -> tuple[list[str], list[str]]:
+def chat(
+    *lines: IS_MSO, guest: bool = False, says: str = "^1!quit ^8now"
+) -> tuple[list[str], list[str]]:
     """What runs, and what is answered, when these lines are typed one after another."""
     ran: list[str] = []
     said: list[str] = []
@@ -59,12 +61,18 @@ def chat(*lines: IS_MSO, guest: bool = False) -> tuple[list[str], list[str]]:
             def note(command: Command) -> None:
                 ran.append(f"{command.name} {' '.join(command.args)}".strip())
 
+            def long(command: Command, number: int = 0) -> None:
+                note(command)
+
+            long.__doc__ = "A first line" + " that is long" * 10
+
             def repeat(command: Command) -> None:
                 note(command)
-                command.reply("^1!quit ^8now")
+                command.reply(says)
 
             commands.on_command("quit", admin=True)(note)
             commands.on_command("repeat")(repeat)
+            commands.on_command("long")(long)
             aic.on_command("start")(note)
             aic.on_command("stop")(note)
             async with insim:
@@ -112,3 +120,52 @@ def test_as_guest_refusing_someone_does_not_run_the_command_as_this_computer() -
 def test_as_guest_an_answer_in_public_with_the_text_of_a_command_does_not_run_it() -> None:
     ran, _ = chat(typed("!repeat", ucid=3, user_type=MSO.USER), guest=True)
     assert ran == ["repeat"]
+
+
+def test_an_answer_that_came_back_does_not_hide_the_same_line_typed_later() -> None:
+    ran, _ = chat(
+        typed("!repeat", ucid=1, user_type=MSO.USER),
+        typed("!quit now", ucid=1, user_type=MSO.USER),
+        guest=True,
+    )
+    assert ran == ["repeat", "quit now"]
+
+
+def test_an_answer_with_characters_that_lfs_lacks_is_recognised() -> None:
+    assert chat(typed("!repeat"), says="!quit \N{GRINNING FACE}")[0] == ["repeat"]
+    assert chat(typed("!repeat"), says="!quit\0now")[0] == ["repeat"]
+
+
+def test_a_public_answer_is_recognised_before_this_computer_is_known() -> None:
+    async def main() -> list[str]:
+        ran: list[str] = []
+        async with EchoLFS(guest=True) as lfs:
+            del lfs.replies[TINY.NCN][1]  # this computer's IS_NCN has not come
+            insim = InSim(port=lfs.port, prefix="!")
+            commands = insim.use(Commands, guest_commands="everyone")
+
+            @commands.on_command("repeat")
+            def repeat(command: Command) -> None:
+                ran.append(command.name)
+                command.reply("!repeat")
+
+            async with insim:
+                await lfs.wait_connected()
+                await insim.use(Roster).ready()
+                await lfs.send(typed("!repeat", ucid=3, user_type=MSO.USER))
+                await asyncio.sleep(0.2)
+        return ran
+
+    assert asyncio.run(main()) == ["repeat"]
+
+
+def test_an_answer_that_does_not_fit_is_cut_not_lost() -> None:
+    for guest, limit in ((False, 127), (True, 95)):
+        lines = [typed("!long ?"), typed("!long " + "x" * 100)]
+        if guest:
+            lines = [typed(line.text, ucid=3, user_type=MSO.USER) for line in lines]
+        _, said = chat(*lines, guest=guest)
+        assert len(said) == 2
+        assert said[0].startswith("Use: !long [number]: A first line")
+        assert said[0].endswith("...") and len(said[0]) <= limit
+        assert "xxx..." in said[1] and said[1].startswith("!long: number must be a whole number")

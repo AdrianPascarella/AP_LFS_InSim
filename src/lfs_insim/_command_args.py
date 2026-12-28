@@ -76,7 +76,8 @@ class Param:
         try:
             return self.arg.parse(word)
         except ValueError:
-            raise Misuse(f"{self.name} must be {self.arg.expected}, not {word!r}") from None
+            shown = word if len(word) <= 24 else word[:21] + "..."  # leaves room for the usage
+            raise Misuse(f"{self.name} must be {self.arg.expected}, not {shown!r}") from None
 
 
 def read_params(name: str, handler: Callable[..., Any]) -> list[Param] | None:

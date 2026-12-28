@@ -29,7 +29,6 @@ A function that takes only the Command gets any words, unchecked, in `command.ar
 
 from __future__ import annotations
 
-import functools
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -37,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from lfs_insim._command_args import Arg, Misuse, Param, read_params
 from lfs_insim._handlers import Handlers
+from lfs_insim._own_lines import shortened
 from lfs_insim._plugins import Plugin
 from lfs_insim._typed_here import ReplayLines, typed_in_replay
 from lfs_insim.packets import IS_MSO, MSO
@@ -288,14 +288,26 @@ class Commands(Plugin):
         connection = self._roster.connections.get(ucid)
         return connection is not None and bool(connection.admin)
 
-    def _say_in_public(self, text: str) -> None:
-        """Answer someone else as a guest: LFS gives it back as typed by this computer."""
-        self._insim.say(text)
-        self._insim._own_lines.wrote(text)
+    def _reply(self, text: str, to: int | None, ours: bool = False) -> None:
+        """Answer one connection, or everyone (a guest cannot write to just one other). `ours`: an
+        answer that Commands writes, cut if it does not fit."""
+        if ours:
+            text = shortened(text, 95 if to is None else 127)  # what insim.say() takes
+        self._insim.say(text, to=to)
+        if to is None:
+            self._insim._own_lines.wrote(text)  # LFS gives it back as typed by this computer
+
+    def _is_echo(self, packet: IS_MSO) -> bool:
+        """Whether this is a line of this program that LFS gives back; asked for every message, so
+        that each one is used up and a line really typed later is not taken for it."""
+        ours = packet.UserType == MSO.SYSTEM or self._is_local(packet) or self._roster.local is None
+        return ours and self._insim._own_lines.is_echo(packet.text)
 
     def _handle(self, packet: IS_MSO) -> None:
         """Run the command in this message, if it is one of ours; otherwise do nothing."""
-        handlers, say = self._insim._handlers, self._insim.say
+        if self._is_echo(packet):
+            return
+        handlers = self._insim._handlers
         in_replay = typed_in_replay(packet, bool(self._roster.guest))
         if packet.UserType == MSO.SYSTEM and not in_replay:
             return  # LFS's notices
@@ -309,8 +321,6 @@ class Commands(Plugin):
             return
         guest = bool(self._roster.guest)
         local = in_replay or self._is_local(packet)
-        if local and self._insim._own_lines.is_echo(text):
-            return  # an answer of this program that LFS gives back, not something typed
         if guest and not local and self.guest_commands == "local":
             return  # someone else's server: not for them, and they get no answer
         key = words[0].lower()
@@ -334,18 +344,22 @@ class Commands(Plugin):
             self._replay_lines.ran(line)
         elif self._replay_lines.is_copy(packet, line):
             return  # already run from the SYSTEM form
-        reply: Callable[[str], None]
-        if not guest:
-            reply = functools.partial(say, to=packet.UCID)
-        else:  # a guest cannot send IS_MTC: this computer gets IS_MSL, anyone else the chat
-            reply = functools.partial(say, to=0) if local else self._say_in_public
+        # a guest cannot send IS_MTC: this computer gets IS_MSL, anyone else the public chat
+        to = packet.UCID if not guest else 0 if local else None
+
+        def answer(text: str) -> None:
+            self._reply(text, to, ours=True)
+
+        def reply(text: str) -> None:
+            self._reply(text, to)
+
         command = Command(name, args, packet.UCID, packet.PLID, local, packet, reply)
         shown = prefix + name
         if admin and not self._is_admin(packet.UCID, local):
-            reply(f"Only admins may use {shown}")
+            answer(f"Only admins may use {shown}")
             return
         if not all(_allowed(check, command, handlers) for check in allow):
-            reply(f"You may not use {shown}")
+            answer(f"You may not use {shown}")
             return
         if entry is None:
             if group is not None:
@@ -356,15 +370,15 @@ class Commands(Plugin):
                     else (f"There is no command {args[0]!r} in {shown}. Its commands:")
                 )
                 for line in [first, *(f"- {e.help()}" for e in group.entries.values())]:
-                    reply(line)
+                    answer(line)
             return
         if args == ("?",):
-            reply(f"Use: {entry.help()}")
+            answer(f"Use: {entry.help()}")
             return
         try:
             values = entry.arguments(args)
         except Misuse as misuse:
-            reply(f"{shown}: {misuse}. Use: {entry.usage()}")
+            answer(f"{shown}: {misuse}. Use: {entry.usage()}")
             return
         handlers.call(entry.handler, (command, *values), f"command {shown}")
 

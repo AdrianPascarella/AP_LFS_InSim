@@ -172,7 +172,9 @@ connection that typed it: it is not this computer.
 
 **Your own answers are not commands.** LFS gives a program its own messages back, as if typed on
 this computer. `Commands` recognises what you sent with `IS_MSL` (`say(to=0)` too) and with
-`command.reply()`, so `command.reply("!who")` does not run `!who`.
+`command.reply()`, so `command.reply("!who")` does not run `!who`. What you write in the chat with
+`insim.say()` does count as typed here, so do not pass on what someone else typed as it is:
+`insim.say("!quit")` runs `!quit` as this computer.
 
 **As a guest in someone else's server.** When your LFS has joined a server that is not yours,
 your program still gets the chat, but it is not the host, so things change:
