@@ -94,6 +94,7 @@ class Roster(Plugin):
         self._players: dict[int, Player] = {}
         self._guest = False
         self._host: bool | None = None  # LFS hosts a server; None until this connection says
+        self._heard = False  # an IS_ISM has come since the last refresh: LFS is answering
         self._local: int | None = None  # the UCID of this computer, from its IS_NCN
         self._ready = asyncio.Event()  # set when everyone has been asked for, on this connection
         self._asking = 0  # refreshes started: only the latest may say the picture is ready
@@ -133,7 +134,8 @@ class Roster(Plugin):
     async def ready(self) -> None:
         """Wait until the roster has the whole picture of this connection: every connection and
         player, and whether LFS is a guest. At once if it has it; again after LFS changes host or
-        game (IS_ISM, TINY_MPE) and after a reconnection, until LFS has answered.
+        game (IS_ISM, TINY_MPE) and after a reconnection, until LFS has answered. An LFS that says
+        nothing (it is loading a track, say) is asked again until it does.
         """
         await self._ready.wait()
 
@@ -149,18 +151,25 @@ class Roster(Plugin):
     async def _refresh(self) -> None:
         """Forget everything and ask LFS again; the answers go through _before like any packet."""
         self._ready.clear()
+        self._heard = False
         self._asking += 1
         asking = self._asking
         self._connections.clear()
         self._players.clear()
         self._local = None
-        answered = await asyncio.gather(self._ask_multiplayer(), self._ask_everyone())
+        answered = await asyncio.gather(self._ask_multiplayer(), self._ask_everyone(asking))
         if all(answered) and asking == self._asking:
             self._ready.set()
 
-    async def _ask_everyone(self) -> bool:
+    async def _ask_everyone(self, asking: int) -> bool:
+        quiet = 0.5
         try:
-            await self._insim.request_all.IS_NCN()
+            while not await self._insim.request_all.IS_NCN(quiet=quiet):
+                if asking != self._asking:
+                    return False  # a later refresh asks
+                if self._heard and self._in_no_server:
+                    break  # LFS answers, and nobody is there
+                quiet = min(2 * quiet, 8.0)  # a server always has someone: LFS is busy
             await self._insim.request_all.IS_NPL()
         except ConnectionError:
             return False  # lost or closed: the next connection asks
@@ -170,7 +179,8 @@ class Roster(Plugin):
         try:
             await self._insim.request.IS_ISM(timeout=1.0)  # handled by _before
         except TimeoutError:
-            self._guest = self._host = False  # no answer: nothing says there is a server
+            if self._host is None:  # otherwise LFS said it on this connection, and is busy now
+                self._guest = self._host = False  # nothing says there is a server
         except ConnectionError:
             return False  # the next connection asks again
         return True
@@ -193,6 +203,7 @@ class Roster(Plugin):
             # In single player LFS answers TINY_ISM with Host 0 too, but with no server name.
             self._guest = packet.Host == ISM.GUEST and bool(packet.HName)
             self._host = packet.Host != ISM.GUEST
+            self._heard = True
             if not packet.ReqI:
                 self._ready.clear()  # now, not when _restarted runs: ready() must not say yes
         elif isinstance(packet, IS_TINY) and packet.SubT == TINY.MPE:

@@ -397,3 +397,54 @@ def test_ready_waits_after_a_new_host_whoever_was_registered_first() -> None:
                 assert seen == [[0, 3]]
 
     asyncio.run(main())
+
+
+# LFS slow to answer (P-0117): while it loads a track, say
+
+
+def test_a_guest_is_still_a_guest_when_lfs_is_slow_to_answer() -> None:
+    async def test(lfs: FakeLFS, insim: InSim, roster: Roster) -> None:
+        await roster.ready()
+        lfs.replies.clear()  # it says that it has joined a server, and then nothing for a while
+        await lfs.send(IS_ISM(Host=0, HName="server"))
+        await _until(lambda: roster.guest)
+        waiting = asyncio.create_task(roster.ready())
+        await asyncio.sleep(1.8)
+        assert roster.guest
+        assert not waiting.done()  # nobody yet: there is always someone in a server
+        me = IS_NCN(UCID=1, UName="me", PName="Me", Total=2)
+        lfs.replies[TINY.NCN] = [IS_NCN(UCID=0, PName="Host", Total=2, Flags=4), me]
+        async with asyncio.timeout(4):
+            await waiting
+        assert roster.guest
+        assert roster.local is roster.connections[1]
+
+    run(test, connections=(host(),))
+
+
+def test_ready_waits_for_an_lfs_that_answers_nothing_on_connecting() -> None:
+    async def main() -> None:
+        async with FakeLFS() as lfs:
+            lfs.replies.clear()
+            insim = InSim(port=lfs.port)
+            roster = insim.use(Roster)
+            async with insim:
+                await lfs.wait_connected()
+                waiting = asyncio.create_task(roster.ready())
+                await asyncio.sleep(1.8)
+                assert not waiting.done()
+                lfs.replies[TINY.NCN] = [IS_NCN(UCID=0, PName="Host", Total=1)]
+                async with asyncio.timeout(4):
+                    await waiting
+                assert list(roster.connections) == [0]
+
+    asyncio.run(main())
+
+
+def test_an_lfs_in_no_server_that_names_nobody_is_ready() -> None:
+    async def test(lfs: FakeLFS, insim: InSim, roster: Roster) -> None:
+        async with asyncio.timeout(1.8):
+            await roster.ready()
+        assert not roster.connections
+
+    run(test)

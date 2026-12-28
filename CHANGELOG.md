@@ -17,6 +17,11 @@
   could not be read (`Command` imported under `TYPE_CHECKING`, with annotations kept as text), and
   for a `functools.partial`. Now each argument is read on its own; one whose own annotation cannot
   be read is still text, and a warning in the log says so.
+- Fixed: when LFS took more than a second to answer after joining a server (loading the track),
+  `Roster.guest` went back to false, so the server's host counted as this computer, and `ready()`
+  returned with nobody in the roster. Now what LFS said stands, and `ready()` waits until LFS names
+  someone; only an LFS that answers from no server may have nobody. In your tests with `FakeLFS`, a
+  server (an `IS_ISM` with a name) needs its `IS_NCN` in `replies[TINY.NCN]`.
 
 ## 0.9.2
 
