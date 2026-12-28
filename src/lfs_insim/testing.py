@@ -60,7 +60,6 @@ from lfs_insim.packets import (
     TINY,
 )
 from lfs_insim.packets._structure import InSimPacket
-from lfs_insim.packets._text import encode
 from lfs_insim.text import strip_colours
 
 P = TypeVar("P", bound=InSimPacket)
@@ -248,9 +247,8 @@ class FakeLFS:
         """A line typed in the chat on this computer."""
         connections = [c for c in self.replies.get(TINY.NCN, []) if isinstance(c, IS_NCN)]
         here = next((c for c in connections if not c.Flags & NCNF.REMOTE), IS_NCN(PName="Me"))
-        name = f"{here.PName} : "
-        start = len(encode(name))
-        return IS_MSO(UCID=here.UCID, UserType=MSO.USER, TextStart=start, Msg=name + text)
+        name = f"{strip_colours(here.PName)} : "
+        return IS_MSO(UCID=here.UCID, UserType=MSO.USER, TextStart=len(name), Msg=name + text)
 
     def _ver(self, req_i: int) -> IS_VER:
         return IS_VER(

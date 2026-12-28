@@ -12,7 +12,7 @@ from typing import Any, Self
 
 from lfs_insim import _requests, _say
 from lfs_insim._asking import Instruct, Request, RequestAll
-from lfs_insim._handlers import Errors, Handlers, StopsOnError
+from lfs_insim._handlers import Closing, Errors, Handlers, StopsOnError
 from lfs_insim._own_lines import OwnLines
 from lfs_insim._plugins import Plugins, T
 from lfs_insim._shortcuts import On, Send
@@ -290,7 +290,8 @@ class InSim(StopsOnError):
 
         Raises OSError if LFS cannot be reached, and does not reconnect: for that, use
         `async with insim:` or `run()`. The on_connect functions run, and on_disconnect when it
-        ends, as with those. RuntimeError if it is already connected; after close(), it opens again.
+        ends, as with those. RuntimeError if it is already connected, or closing; after close(), it
+        opens again.
         """
         await self._open_again()
         await self._connect()
@@ -298,7 +299,7 @@ class InSim(StopsOnError):
     async def _open_again(self) -> None:
         """Before opening: wait for a closing under way, and forget it and what it ended with."""
         if self._closing is not None and self._is_awaited():
-            raise RuntimeError("the InSim is closing: it cannot connect from here")
+            raise Closing("the InSim is closing: it cannot connect from here")
         await self._wait_closing()
         if self._supervisor is not None or self._writer is not None:
             raise RuntimeError("this InSim is already connected, or trying to: close() it first")
@@ -309,7 +310,7 @@ class InSim(StopsOnError):
         reader, writer = await asyncio.open_connection(self.host, self.port)
         if self._closing is not None:
             writer.close()
-            raise ConnectionError("closed while connecting")
+            raise Closing("the InSim was closed while connecting")
         self._writer = writer
         self._accepted = False
         self.send(self._isi)

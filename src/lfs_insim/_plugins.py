@@ -27,6 +27,9 @@ class Plugin:
     There is one of each type per InSim: `insim.use(Camera)` gives it, and making a second one
     directly raises ValueError. A plugin may also be a function that takes the InSim; a class
     is worth it for inheritance, options or state kept as attributes.
+
+    If `__init__` can fail (a settings file that is missing), let it fail before registering
+    handlers: those it had registered stay, and a later insim.use() would register them again.
     """
 
     def __init__(self, insim: InSim) -> None:

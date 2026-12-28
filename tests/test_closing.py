@@ -2,6 +2,7 @@
 (P-0118, P-0119, P-0120, P-0003)."""
 
 import asyncio
+import functools
 import logging
 from collections.abc import Awaitable, Callable
 
@@ -137,6 +138,72 @@ def test_a_task_started_by_on_disconnect_may_close_too() -> None:
     run(test)
 
 
+def test_what_is_cut_short_may_close_as_it_ends() -> None:
+    # LFS goes away, or the program closes: every() and the handlers running are cancelled, and
+    # the closing waits for them.
+    async def cut(insim: InSim, started: list[int]) -> None:
+        started.append(1)
+        try:
+            await asyncio.sleep(10)
+        finally:
+            await insim.close()
+
+    async def test(lfs: FakeLFS, insim: InSim) -> None:
+        for lfs_leaves in (True, False):
+            for kind in ("every", "handler"):
+                insim = InSim(port=lfs.port)
+                started: list[int] = []
+                closed: list[int] = []
+                insim.on_close(functools.partial(closed.append, 1))
+                if kind == "every":
+                    insim.every(0.01)(functools.partial(cut, insim, started))
+                else:
+                    insim.on_connect(functools.partial(cut, insim, started))
+                async with asyncio.timeout(1), insim:
+                    await _until(functools.partial(len, started))
+                    if lfs_leaves:
+                        await lfs.drop()
+                        await asyncio.sleep(0.05)
+                assert closed == [1]
+                await lfs.wait_disconnected()
+
+    run(test)
+
+
+def test_an_on_disconnect_may_wait_for_a_task_that_closes(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("lfs_insim._handlers.CLOSING_PATIENCE", 0.2)
+
+    async def test(lfs: FakeLFS, insim: InSim) -> None:
+        stop = asyncio.Event()
+        events: list[str] = []
+
+        async def work() -> None:
+            await stop.wait()
+            await insim.close()
+            events.append("worker")
+
+        worker = asyncio.create_task(work())
+
+        @insim.on_disconnect
+        async def gone() -> None:
+            stop.set()
+            await worker
+            events.append("disconnect")
+
+        insim.on_close(lambda: events.append("close"))
+        async with asyncio.timeout(2), insim:
+            await lfs.wait_connected()
+            await _until(lambda: insim.connected)
+            await lfs.drop()
+            await insim.wait_closed()
+        assert events == ["worker", "disconnect", "close"]
+
+    run(test)
+    assert "close() returns before the closing ends" in caplog.text
+
+
 # connect() again (P-0119)
 
 
@@ -198,6 +265,30 @@ def test_an_on_disconnect_may_connect_again() -> None:
         assert sorted(events) == ["connected again", "disconnect", "disconnect"]
 
     run(test)
+
+
+def test_an_on_disconnect_that_connects_again_does_not_spoil_the_closing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def test(lfs: FakeLFS, insim: InSim) -> None:
+        insim = InSim(port=lfs.port, errors="raise")
+        events: list[str] = []
+
+        @insim.on_disconnect
+        async def again() -> None:
+            await insim.connect()
+            events.append("connected again")
+
+        insim.on_close(lambda: events.append("close"))
+        await insim.connect()
+        await lfs.wait_connected()
+        await insim.close()
+        await insim.wait_closed()
+        assert events == ["close"]
+        assert not insim.connected
+
+    run(test)
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 def test_connecting_waits_for_a_closing_under_way() -> None:

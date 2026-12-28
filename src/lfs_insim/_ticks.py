@@ -39,7 +39,4 @@ class Ticks:
         """Cancel the loops and wait for them; not `keep`, the one that calls close(): it ends by
         itself, because the connection it was started for is gone."""
         loops, self._loops = self._loops, []
-        loops = [loop for loop in loops if loop not in (keep, asyncio.current_task())]
-        for loop in loops:
-            loop.cancel()
-        await asyncio.gather(*loops, return_exceptions=True)
+        await self._handlers.cut_short(loops, keep)

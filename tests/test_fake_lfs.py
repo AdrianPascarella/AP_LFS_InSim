@@ -179,6 +179,17 @@ def test_with_echo_it_gives_the_messages_back_as_lfs_does() -> None:
     run(test, echo=True)
 
 
+def test_with_echo_the_name_may_have_colours_and_any_letters() -> None:
+    async def test(lfs: FakeLFS, client: Client) -> None:
+        lfs.replies[TINY.NCN] = [IS_NCN(UCID=0, PName="^1Жлю")]
+        await client.send(IS_MST(Msg="k"))
+        packet = await client.receive()
+        assert isinstance(packet, IS_MSO)
+        assert (packet.Msg, packet.text) == ("Жлю : k", "k")
+
+    run(test, echo=True)
+
+
 def test_without_echo_it_does_not() -> None:
     async def test(lfs: FakeLFS, client: Client) -> None:
         await client.send(IS_MST(Msg="hello"))

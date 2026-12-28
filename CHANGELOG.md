@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.3 (not published yet)
 
 - Fixed: `Commands` could take its own answers for commands, since 0.9.2 on this computer and
   before it as a guest. LFS gives a program its messages back, so `!quit ?` ran a `quit` without a
@@ -36,7 +36,8 @@
   starts at once, as `on_connect` does.
 - Fixed: a `^` before a character of another code page ("^ж") reached LFS as another text.
 - Fixed: a plugin whose `__init__` failed counted as in use, so `insim.use()` with other options
-  was then an error, and without them gave the half made one.
+  was then an error, and without them gave the half made one. The handlers it had registered stay:
+  do what can fail first.
 - `FakeLFS(echo=True)` gives a program its messages back, as the real LFS does.
 - The log says when LFS closes the connection, and any network error while reading is reported.
 
