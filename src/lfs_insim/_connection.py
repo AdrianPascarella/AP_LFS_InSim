@@ -10,19 +10,17 @@ from collections.abc import Awaitable, Callable
 from types import TracebackType
 from typing import Any, Self
 
-from lfs_insim import _requests
+from lfs_insim import _requests, _say
 from lfs_insim._asking import Instruct, Request, RequestAll
 from lfs_insim._handlers import Errors, Handlers, StopsOnError
 from lfs_insim._own_lines import OwnLines
 from lfs_insim._plugins import Plugins, T
 from lfs_insim._shortcuts import On, Send
 from lfs_insim._stream import PacketStream
+from lfs_insim._ticks import Ticks
 from lfs_insim.packets import (
     IS_ISI,
     IS_MSL,
-    IS_MST,
-    IS_MSX,
-    IS_MTC,
     IS_TINY,
     IS_VER,
     ISF,
@@ -43,6 +41,11 @@ packet every 30 s, and itself closes a connection that is silent for 70 s (InSim
 
 RETRY_DELAYS = (1.0, 2.0, 4.0, 8.0, 10.0)
 """Seconds between attempts to reach LFS; the last one repeats for as long as LFS is away."""
+
+REFUSED = (
+    "LFS closed the connection before answering IS_ISI "
+    "(a wrong admin password, or 8 InSim programs already connected?)"
+)
 
 ConnectHandler = Callable[[], None] | Callable[[], Awaitable[None]]
 PacketWatcher = Callable[[InSimPacket], None]
@@ -110,8 +113,8 @@ class InSim(StopsOnError):
         self._close_handlers: list[ConnectHandler] = []
         self._connections = 0  # connections opened by `async with` / run(), for `reconnected`
         self._announced = False  # on_connect ran for this connection, so on_disconnect will
-        self._every: list[tuple[float, ConnectHandler]] = []
-        self._ticks: list[asyncio.Task[None]] = []  # the every() loops of this connection
+        self._endings: set[asyncio.Task[None]] = set()  # connections ending: see _end
+        self._ticks = Ticks(self._handlers)
         self._writer: asyncio.StreamWriter | None = None
         self._reader_task: asyncio.Task[None] | None = None
         self._supervisor: asyncio.Task[None] | None = None
@@ -234,16 +237,18 @@ class InSim(StopsOnError):
     def every(self, seconds: float) -> Callable[[ConnectHandler], ConnectHandler]:
         """Decorator: call the function (no arguments) every `seconds` while connected to LFS.
 
-        It starts when LFS accepts the connection, stops when it ends and starts again after a
-        reconnection, so it may always send. The function may be `def` or `async def` (awaited
-        before the next call, so calls never overlap). A call that takes too long skips the
-        missed ones instead of catching up. An exception in it is logged and the next call comes.
+        It starts when LFS accepts the connection (at once, if it already has), stops when it ends
+        and starts again after a reconnection, so it may always send. The function may be `def` or
+        `async def` (awaited before the next call, so calls never overlap). A call that takes too
+        long skips the missed ones instead of catching up. An exception in it is logged and the
+        next call comes.
         """
         if seconds <= 0:
             raise ValueError(f"every() needs a positive number of seconds, not {seconds}")
 
         def register(handler: ConnectHandler) -> ConnectHandler:
-            self._every.append((seconds, handler))
+            accepted = self._writer is not None and self._accepted
+            self._ticks.add(seconds, handler, self._still_connected() if accepted else None)
             return handler
 
         return register
@@ -270,21 +275,7 @@ class InSim(StopsOnError):
         as IS_MSX), 127 with `to`; longer text raises PacketError (a ValueError). For commands
         such as /restart, use command().
         """
-        packet: InSimPacket
-        if to == 0:
-            packet = IS_MSL(Msg=text)  # LFS refuses IS_MTC in single player ("only for hosts")
-        elif to is not None:
-            packet = IS_MTC(UCID=to, Text=text)
-        elif text.startswith("/"):
-            raise ValueError(f"{text!r} is a command: use insim.command() to send it")
-        else:
-            packet = IS_MST(Msg=text)
-            try:
-                packet.pack()
-            except PacketError:
-                packet = IS_MSX(Msg=text)
-        packet.pack()  # too long: fail here, even without a connection
-        self.send(packet)
+        self.send(_say.message(text, to))
 
     def command(self, command: str) -> None:
         """Run an LFS command, as if typed in LFS: `insim.command("/restart")`.
@@ -292,20 +283,34 @@ class InSim(StopsOnError):
         Up to 63 bytes (IS_MST); longer raises PacketError (a ValueError). LFS answers commands
         sent this way with IS_ACR when it is the host.
         """
-        if not command.startswith("/"):
-            raise ValueError(f"{command!r} is not a command (they start with /): use insim.say()")
-        packet = IS_MST(Msg=command)
-        packet.pack()
-        self.send(packet)
+        self.send(_say.command(command))
 
     async def connect(self) -> None:
         """Connect once and send IS_ISI; packets are then dispatched in the background.
 
         Raises OSError if LFS cannot be reached, and does not reconnect: for that, use
         `async with insim:` or `run()`. The on_connect functions run, and on_disconnect when it
-        ends, as with those.
+        ends, as with those. RuntimeError if it is already connected; after close(), it opens again.
         """
-        reader, self._writer = await asyncio.open_connection(self.host, self.port)
+        await self._open_again()
+        await self._connect()
+
+    async def _open_again(self) -> None:
+        """Before opening: wait for a closing under way, and forget it and what it ended with."""
+        if self._closing is not None and self._is_awaited():
+            raise RuntimeError("the InSim is closing: it cannot connect from here")
+        await self._wait_closing()
+        if self._supervisor is not None or self._writer is not None:
+            raise RuntimeError("this InSim is already connected, or trying to: close() it first")
+        self._closing = self._failure = self._handlers.error = None
+
+    async def _connect(self) -> None:
+        self._isi.pack()  # need() may have changed it: fail before opening anything
+        reader, writer = await asyncio.open_connection(self.host, self.port)
+        if self._closing is not None:
+            writer.close()
+            raise ConnectionError("closed while connecting")
+        self._writer = writer
         self._accepted = False
         self.send(self._isi)
         self._reader_task = asyncio.create_task(self._read(reader))
@@ -318,12 +323,14 @@ class InSim(StopsOnError):
     async def close(self) -> None:
         """Stop reconnecting, send TINY_CLOSE, close the connection, cancel running handlers.
 
-        A second call waits for the first. The handler that calls it is not cancelled.
+        It returns when all is done, the on_disconnect and on_close functions too; a second call
+        waits for the first. Called from one of those, it returns at once and the closing goes on
+        after it. The handler that calls it is not cancelled.
         """
         await super().close()
 
     async def _close(self, caller: asyncio.Task[Any] | None) -> None:
-        await self._stop_ticks(caller)  # first: one of them may be the caller (see _stop_ticks)
+        await self._ticks.stop(caller)  # first: one of them may be the caller
         supervisor, self._supervisor = self._supervisor, None
         if supervisor is not None and supervisor is not caller:
             supervisor.cancel()
@@ -335,17 +342,21 @@ class InSim(StopsOnError):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         await self._disconnect()
+        if self._endings:  # LFS had just gone: its on_disconnect functions are still running
+            await asyncio.wait(self._endings)
         await self._handlers.cancel(caller)
-        for handler in self._close_handlers:
-            await self._handlers.call_and_wait(handler, (), "on_close")
+        with self._awaiting():
+            for handler in self._close_handlers:
+                await self._handlers.call_and_wait(handler, (), "on_close")
 
     async def wait_closed(self) -> None:
         """Wait until close() is called (or, after a bare connect(), until the connection ends).
 
-        With errors="raise", it raises the error of the handler that closed it.
+        With errors="raise", it raises the error of the handler that closed it; and always, an
+        error that is not LFS being away (a host name that is not valid, say).
         """
         task = self._supervisor or self._reader_task
-        if task is not None:
+        if task is not None and not (self._closing is not None and self._is_awaited()):
             await asyncio.wait([task])
         await self._raise_error()
 
@@ -360,8 +371,8 @@ class InSim(StopsOnError):
 
     async def __aenter__(self) -> Self:
         """Start keeping the connection up in the background; returns without waiting for LFS."""
-        self._closing = None
-        self._supervisor = asyncio.create_task(self._keep_connected())
+        await self._open_again()
+        self._supervisor = asyncio.create_task(self._supervise())
         return self
 
     async def __aexit__(
@@ -372,11 +383,20 @@ class InSim(StopsOnError):
     ) -> None:
         await self._exit(exc)
 
+    async def _supervise(self) -> None:
+        """Keep the connection up; an error that trying again will not mend closes the InSim."""
+        try:
+            await self._keep_connected()
+        except Exception as error:
+            log.error("closing: cannot connect to LFS at %s:%d: %r", self.host, self.port, error)
+            self._failure = error
+            self._fail(error)
+
     async def _keep_connected(self) -> None:
         failures = 0  # attempts since LFS last accepted the connection
         while True:
             try:
-                await self.connect()
+                await self._connect()
             except OSError as error:
                 if failures == 0:
                     log.warning(
@@ -391,10 +411,7 @@ class InSim(StopsOnError):
                 if self._accepted:
                     failures = 0
                 else:
-                    log.warning(
-                        "LFS closed the connection before answering IS_ISI "
-                        "(a wrong admin password, or 8 InSim programs already connected?)"
-                    )
+                    log.warning(REFUSED)
             delay = self._retry_delays[min(failures, len(self._retry_delays) - 1)]
             failures += 1
             await asyncio.sleep(delay)
@@ -406,6 +423,10 @@ class InSim(StopsOnError):
                 async with asyncio.timeout(self._silence_timeout):
                     data = await reader.read(4096)
                 if not data:
+                    if self._accepted:
+                        log.warning("LFS closed the connection")
+                    elif self._supervisor is None:  # otherwise _keep_connected says it
+                        log.warning(REFUSED)
                     break
                 for packet in stream.feed(data):
                     self._dispatch(packet)
@@ -418,53 +439,45 @@ class InSim(StopsOnError):
             log.warning(
                 "no data from LFS for %s s: the connection is taken for dead", self._silence_timeout
             )
-        except ConnectionError as error:
+        except OSError as error:
             log.warning("the connection to LFS was lost: %s", error)
         finally:
             await self._disconnect()
 
-    def _start_ticks(self) -> None:
+    def _still_connected(self) -> Callable[[], bool]:
+        """A function that says whether the connection of now is still the one there is."""
         writer = self._writer
-
-        def running() -> bool:  # still the connection this tick was started for
-            return writer is not None and self._writer is writer
-
-        for seconds, handler in self._every:
-            tick = self._handlers.repeat(seconds, handler, running)
-            self._ticks.append(asyncio.create_task(tick))
-
-    async def _stop_ticks(self, keep: asyncio.Task[Any] | None = None) -> None:
-        # The caller's own tick (if close() is called from one: `keep`) is not cancelled: it ends
-        # by itself, because the connection it was started for is gone.
-        ticks, self._ticks = self._ticks, []
-        ticks = [tick for tick in ticks if tick not in (keep, asyncio.current_task())]
-        for tick in ticks:
-            tick.cancel()
-        await asyncio.gather(*ticks, return_exceptions=True)
+        return lambda: writer is not None and self._writer is writer
 
     async def _disconnect(self) -> None:
-        await self._stop_ticks()
+        """End the connection there is, if any, and wait for its end."""
         writer, self._writer = self._writer, None
         if writer is not None:
-            self._requests.fail(ConnectionError("the connection to LFS was lost"))
-            writer.close()
-            with contextlib.suppress(OSError):
-                await writer.wait_closed()
-            if self._announced:
-                self._announced = False
-                self._in_closing = True  # a close() in them must not wait for this
-                try:
-                    for handler in self._disconnect_handlers:
-                        await self._handlers.call_and_wait(handler, (), "on_disconnect")
-                finally:
-                    self._in_closing = False
+            ending = asyncio.create_task(self._end(writer))
+            self._endings.add(ending)
+            ending.add_done_callback(self._endings.discard)
+            await asyncio.shield(ending)
+
+    async def _end(self, writer: asyncio.StreamWriter) -> None:
+        """What follows a connection. A task of its own, so that a close() that comes meanwhile
+        waits for the on_disconnect functions instead of cutting them short."""
+        announced, self._announced = self._announced, False
+        self._requests.fail(ConnectionError("the connection to LFS was lost"))
+        await self._ticks.stop()
+        writer.close()
+        with contextlib.suppress(OSError):
+            await writer.wait_closed()
+        if announced:
+            with self._awaiting():
+                for handler in self._disconnect_handlers:
+                    await self._handlers.call_and_wait(handler, (), "on_disconnect")
 
     def _dispatch(self, packet: InSimPacket) -> None:
         if isinstance(packet, IS_TINY) and packet.SubT == TINY.NONE and packet.ReqI == 0:
             self.send(IS_TINY(ReqI=0, SubT=TINY.NONE))  # keepalive: LFS expects the same back
         elif isinstance(packet, IS_VER) and not self._accepted:
             self._accepted = True
-            self._start_ticks()
+            self._ticks.start(self._still_connected())
         for before in self._watch_before:
             self._handlers.call(before, (packet,), f"{type(packet).__name__} (before handlers)")
         self._requests.deliver(packet)

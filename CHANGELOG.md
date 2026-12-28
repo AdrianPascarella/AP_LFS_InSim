@@ -22,6 +22,19 @@
   returned with nobody in the roster. Now what LFS said stands, and `ready()` waits until LFS names
   someone; only an LFS that answers from no server may have nobody. In your tests with `FakeLFS`, a
   server (an `IS_ISM` with a name) needs its `IS_NCN` in `replies[TINY.NCN]`.
+- Fixed: closing while an `async def` `on_disconnect` was running (LFS had just gone) cut it half
+  way and skipped the ones after it, and `close()` and `async with` could return before `on_close`:
+  what they were saving was lost. Now closing waits for all of them. `close()` inside `on_close`
+  no longer hangs: there, as in `on_disconnect`, it returns at once.
+- Fixed: after `close()` and `connect()` again, the next `close()` did nothing and the connection
+  stayed open. `connect()` or `async with` on an `InSim` that is already connected, which left the
+  first connection open for good, now raises `RuntimeError`.
+- Fixed: `run()` and `wait_closed()` returned as if all were well when connecting failed for a
+  reason that trying again will not mend (a host name that is not valid). Now it closes and that
+  error is raised.
+- Fixed: `@insim.every(...)` used while connected did not start until the next connection. Now it
+  starts at once, as `on_connect` does.
+- The log says when LFS closes the connection, and any network error while reading is reported.
 
 ## 0.9.2
 

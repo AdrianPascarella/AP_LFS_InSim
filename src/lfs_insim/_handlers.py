@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import functools
 import inspect
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, Literal
 
 log = logging.getLogger("lfs_insim")
@@ -126,6 +128,20 @@ def _name(handler: Callable[..., Any]) -> str:
     return getattr(handler, "__qualname__", repr(handler))
 
 
+class _Awaited:
+    """Code of the program that a closing waits for (an on_disconnect, an on_close)."""
+
+    def __init__(self, owner: object) -> None:
+        self.owner = owner
+        self.running = True
+
+
+_awaited: contextvars.ContextVar[tuple[_Awaited, ...]] = contextvars.ContextVar(
+    "lfs_insim_awaited", default=()
+)
+"""The awaited code that the current task runs in, or was started from."""
+
+
 class StopsOnError:
     """How InSim, OutSim and OutGauge close: once, in a task of its own.
 
@@ -137,7 +153,7 @@ class StopsOnError:
 
     _handlers: Handlers
     _closing: asyncio.Task[None] | None = None  # the closing, once started
-    _in_closing = False  # running code that the closing itself waits for (on_disconnect)
+    _failure: Exception | None = None  # what ended the connection for good, not a handler's error
 
     async def _close(self, caller: asyncio.Task[Any] | None) -> None:
         """Close for good; `caller` (the task that asked) is not cancelled."""
@@ -146,7 +162,27 @@ class StopsOnError:
     async def close(self) -> None:
         if self._closing is None:
             self._closing = asyncio.ensure_future(self._close(asyncio.current_task()))
-        if not self._in_closing:  # from on_disconnect it would wait for itself
+        await self._wait_closing()
+
+    @contextlib.contextmanager
+    def _awaiting(self) -> Iterator[None]:
+        """Around the code of the program that the closing waits for."""
+        awaited = _Awaited(self)
+        token = _awaited.set((*_awaited.get(), awaited))
+        try:
+            yield
+        finally:
+            awaited.running = False
+            _awaited.reset(token)
+
+    def _is_awaited(self) -> bool:
+        """Whether the caller is code that the closing waits for: it must not wait for the
+        closing. Another task may, even while that code runs."""
+        return any(each.owner is self and each.running for each in _awaited.get())
+
+    async def _wait_closing(self) -> None:
+        """Wait for the closing, if it has started."""
+        if self._closing is not None and not self._is_awaited():
             await asyncio.shield(self._closing)
 
     def _fail(self, error: Exception) -> None:
@@ -154,10 +190,10 @@ class StopsOnError:
             self._closing = asyncio.ensure_future(self._close(None))
 
     async def _raise_error(self) -> None:
-        if self._closing is not None:
-            await asyncio.shield(self._closing)
-        if self._handlers.error is not None:
-            raise self._handlers.error
+        await self._wait_closing()
+        error = self._handlers.error or self._failure
+        if error is not None:
+            raise error
 
     async def _exit(self, exc: BaseException | None) -> None:
         """The end of `async with`: close, and raise the handler's error if nothing else is."""

@@ -107,7 +107,7 @@ def test_who(capsys: pytest.CaptureFixture[str]) -> None:
 def test_gauge() -> None:
     example = load("gauge")
     example.gauge.port = 0  # any free port
-    example.insim._every = [(0.05, handler) for _, handler in example.insim._every]  # not 2 s
+    example.insim._ticks.every = [(0.05, h) for _, h in example.insim._ticks.every]  # not 2 s
 
     async def main() -> None:
         async with FakeLFS() as lfs:
