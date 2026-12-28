@@ -47,8 +47,8 @@ def test_a_group_has_one_prefix_for_all_its_commands() -> None:
         await _until(lambda: got)
         await lfs.send(typed(".aic"), typed(".aic start x"))
         assert await replies(lfs, 3) == [
-            ".aic commands:",
-            ".aic start <plid>: Start driving a car.",
+            "Commands of .aic:",
+            "- .aic start <plid>: Start driving a car.",
             ".aic start: plid must be a whole number, not 'x'. Use: .aic start <plid>",
         ]
         assert got == ["aic start 4"]
@@ -69,7 +69,7 @@ def test_the_answers_show_the_command_s_own_prefix() -> None:
 
     async def test(lfs: FakeLFS) -> None:
         await lfs.send(typed(".kick ?"), typed(".kick"), typed(".boost"))
-        assert await replies(lfs, 1) == [".kick <name>: Kick someone."]
+        assert await replies(lfs, 1) == ["Use: .kick <name>: Kick someone."]
         assert await replies(lfs, 1) == [".kick: name is missing. Use: .kick <name>"]
         assert await replies(lfs, 1) == ["You may not use .boost"]
 

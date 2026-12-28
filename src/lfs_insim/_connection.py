@@ -13,6 +13,7 @@ from typing import Any, Self
 from lfs_insim import _requests
 from lfs_insim._asking import Instruct, Request, RequestAll
 from lfs_insim._handlers import Errors, Handlers, StopsOnError
+from lfs_insim._own_lines import OwnLines
 from lfs_insim._plugins import Plugins, T
 from lfs_insim._shortcuts import On, Send
 from lfs_insim._stream import PacketStream
@@ -102,6 +103,7 @@ class InSim(StopsOnError):
         self._isi.pack()  # fail now, not when connecting, if a name is too long
         self._handlers = Handlers(errors, self._fail)
         self._plugins = Plugins(self)
+        self._own_lines = OwnLines()  # IS_MSL sent: LFS gives them back (for Commands)
         self._requests = _requests.Requests()
         self._connect_handlers: list[ConnectHandler] = []
         self._disconnect_handlers: list[ConnectHandler] = []
@@ -254,6 +256,9 @@ class InSim(StopsOnError):
         if self._writer is None:
             raise ConnectionError("not connected to LFS")
         self._writer.write(b"".join(packet.pack() for packet in packets))
+        for packet in packets:
+            if isinstance(packet, IS_MSL):
+                self._own_lines.wrote(packet.Msg)
 
     def say(self, text: str, *, to: int | None = None) -> None:
         """Write in the chat, as if typed in LFS: `insim.say("Hello")`. Everyone sees it.

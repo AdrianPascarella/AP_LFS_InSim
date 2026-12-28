@@ -84,7 +84,7 @@ the usage, and the function is not called:
 
 ```text
 !speed abc   ->  !speed: kmh must be a whole number, not 'abc'. Use: !speed <kmh> [who]
-!speed ?     ->  !speed <kmh> [who]: Set the speed limit.
+!speed ?     ->  Use: !speed <kmh> [who]: Set the speed limit.
 ```
 
 A `float` is a finite number: `nan`, `inf` and `1e999` do not fit. For an argument of your own
@@ -169,6 +169,10 @@ the bare text). `Commands` runs it as typed on this computer if it starts with o
 commands; any other system message is left alone. If LFS later sends the same line again in the
 usual form (within a minute), it does not run twice. Chat recorded in the replay keeps the
 connection that typed it: it is not this computer.
+
+**Your own answers are not commands.** LFS gives a program its own messages back, as if typed on
+this computer. `Commands` recognises what you sent with `IS_MSL` (`say(to=0)` too) and with
+`command.reply()`, so `command.reply("!who")` does not run `!who`.
 
 **As a guest in someone else's server.** When your LFS has joined a server that is not yours,
 your program still gets the chat, but it is not the host, so things change:

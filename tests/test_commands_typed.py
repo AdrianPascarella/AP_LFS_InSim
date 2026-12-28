@@ -106,7 +106,7 @@ def test_bad_arguments_get_the_usage_and_the_function_is_not_called() -> None:
         assert await replies(lfs, 3) == [
             "!speed: kmh is missing. Use: !speed <kmh> [who]",
             "!speed: too many words. Use: !speed <kmh> [who]",
-            "!speed <kmh> [who]: Set the speed limit.",
+            "Use: !speed <kmh> [who]: Set the speed limit.",
         ]
         assert called == []
 
@@ -126,7 +126,7 @@ def test_a_float_argument_says_number() -> None:
         assert await replies(lfs, 3) == [
             "!scale: value must be a number, not 'x'. Use: !scale <value> [rest...]",
             "!scale: rest must be a whole number, not 'y'. Use: !scale <value> [rest...]",
-            "!ratio <value>",  # no docstring, no annotation: a str
+            "Use: !ratio <value>",  # no docstring, no annotation: a str
         ]
 
     run(test, insim)
@@ -191,13 +191,13 @@ def test_a_group_has_subcommands_and_lists_them() -> None:
         assert got == [("aic start", 3), ("aic stop", 0)]
         await lfs.send(typed("!aic"), typed("!aic jump"), typed("!aic start ?"))
         assert await replies(lfs, 7) == [
-            "!aic commands:",
-            "!aic start <plid>: Start driving a car.",
-            "!aic stop",
-            "!aic has no command 'jump'. Its commands:",
-            "!aic start <plid>: Start driving a car.",
-            "!aic stop",
-            "!aic start <plid>: Start driving a car.",
+            "Commands of !aic:",
+            "- !aic start <plid>: Start driving a car.",
+            "- !aic stop",
+            "There is no command 'jump' in !aic. Its commands:",
+            "- !aic start <plid>: Start driving a car.",
+            "- !aic stop",
+            "Use: !aic start <plid>: Start driving a car.",
         ]
 
     run(test, insim)
@@ -242,11 +242,11 @@ def test_admin_commands_are_for_lfs_admins_and_the_host() -> None:
         await asyncio.sleep(0.1)  # the answers are in
         await lfs.send(typed("!kick X", ucid=4), typed("!kick Y", ucid=3), typed("!kick Z", ucid=0))
         packet = await lfs.wait_for(IS_MTC)
-        assert (packet.UCID, packet.Text) == (4, "!kick is only for admins")
+        assert (packet.UCID, packet.Text) == (4, "Only admins may use !kick")
         await _until(lambda: len(kicked) == 2)
         assert kicked == [(3, "Y"), (0, "Z")]
         await lfs.send(typed("!kick ?", ucid=4), typed("!kick W", ucid=9))  # 9: unknown
-        assert await replies(lfs, 2) == ["!kick is only for admins"] * 2
+        assert await replies(lfs, 2) == ["Only admins may use !kick"] * 2
 
     run(test, insim, lfs)
 

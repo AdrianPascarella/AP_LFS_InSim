@@ -74,7 +74,7 @@ def test_an_argument_of_your_own_type_is_read_by_its_arg() -> None:
         await lfs.send(typed("!follow me fast"), typed("!follow ?"))
         assert await replies(lfs, 2) == [
             "!follow: kmh must be a number or max, not 'fast'. Use: !follow <who> [kmh] [gap]",
-            "!follow <who> [kmh] [gap]: Follow a car.",
+            "Use: !follow <who> [kmh] [gap]: Follow a car.",
         ]
 
     run(test, insim)

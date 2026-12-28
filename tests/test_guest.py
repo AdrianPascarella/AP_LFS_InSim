@@ -235,7 +235,7 @@ def test_as_guest_admin_commands_are_only_for_this_computer() -> None:
         # the server's host and its admins are not our admins
         await lfs.send(typed("!kick", ucid=0), typed("!kick", ucid=3))
         assert [(await lfs.wait_for(IS_MST)).Msg for _ in range(2)] == [
-            "!kick is only for admins"
+            "Only admins may use !kick"
         ] * 2
         await lfs.send(typed("!kick", ucid=1))
         await _until(lambda: got)

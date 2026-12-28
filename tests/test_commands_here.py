@@ -136,7 +136,7 @@ def test_notices_and_recorded_chat_are_not_taken_as_this_computer() -> None:
         )
         # chat recorded in the replay: its own connection, not this computer, not an admin
         await lfs.send(typed("!kick", ucid=3, user_type=MSO.USER))
-        assert (await lfs.wait_for(IS_MTC)).Text == "!kick is only for admins"
+        assert (await lfs.wait_for(IS_MTC)).Text == "Only admins may use !kick"
         await lfs.send(typed("!who", ucid=3, user_type=MSO.USER))
         await _until(lambda: got)
         assert [(c.ucid, c.local) for c in got] == [(3, False)]

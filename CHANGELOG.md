@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `Commands` could take its own answers for commands, since 0.9.2 on this computer and
+  before it as a guest. LFS gives a program its messages back, so `!quit ?` ran a `quit` without a
+  docstring, typing only the name of a group (`!aic`) ran all of its commands over and over, and
+  with `guest_commands="everyone"` a stranger refused an admin command got it run as this computer.
+  Now an answer that comes back is recognised, and the ones `Commands` writes no longer start with
+  a command: "Only admins may use !quit", "Use: !speed <kmh>: ...", "Commands of !aic:".
+
 ## 0.9.2
 
 - Fixed: chat commands typed while watching a replay never ran. There LFS sends what is typed on

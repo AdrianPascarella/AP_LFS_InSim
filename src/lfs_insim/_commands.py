@@ -10,6 +10,9 @@ unless insim.use(Commands, guest_commands="everyone"); admin commands are only f
 computer; and replies go to this computer as IS_MSL, and to anyone else in the public chat (a
 guest cannot send IS_MTC).
 
+LFS gives a program its own messages back, so no answer written here starts with a command, and one
+that a function gives (`command.reply("!who")`) is recognised and not run (see _own_lines).
+
 While a replay is loaded, what is typed on this computer comes as a SYSTEM message: it runs as
 this computer's if it starts with one of the commands (see _typed_here).
 
@@ -285,6 +288,11 @@ class Commands(Plugin):
         connection = self._roster.connections.get(ucid)
         return connection is not None and bool(connection.admin)
 
+    def _say_in_public(self, text: str) -> None:
+        """Answer someone else as a guest: LFS gives it back as typed by this computer."""
+        self._insim.say(text)
+        self._insim._own_lines.wrote(text)
+
     def _handle(self, packet: IS_MSO) -> None:
         """Run the command in this message, if it is one of ours; otherwise do nothing."""
         handlers, say = self._insim._handlers, self._insim.say
@@ -301,6 +309,8 @@ class Commands(Plugin):
             return
         guest = bool(self._roster.guest)
         local = in_replay or self._is_local(packet)
+        if local and self._insim._own_lines.is_echo(text):
+            return  # an answer of this program that LFS gives back, not something typed
         if guest and not local and self.guest_commands == "local":
             return  # someone else's server: not for them, and they get no answer
         key = words[0].lower()
@@ -328,11 +338,11 @@ class Commands(Plugin):
         if not guest:
             reply = functools.partial(say, to=packet.UCID)
         else:  # a guest cannot send IS_MTC: this computer gets IS_MSL, anyone else the chat
-            reply = functools.partial(say, to=0) if local else say
+            reply = functools.partial(say, to=0) if local else self._say_in_public
         command = Command(name, args, packet.UCID, packet.PLID, local, packet, reply)
         shown = prefix + name
         if admin and not self._is_admin(packet.UCID, local):
-            reply(f"{shown} is only for admins")
+            reply(f"Only admins may use {shown}")
             return
         if not all(_allowed(check, command, handlers) for check in allow):
             reply(f"You may not use {shown}")
@@ -341,15 +351,15 @@ class Commands(Plugin):
             if group is not None:
                 listed = args in ((), ("?",))
                 first = (
-                    f"{shown} commands:"
+                    f"Commands of {shown}:"
                     if listed
-                    else (f"{shown} has no command {args[0]!r}. Its commands:")
+                    else (f"There is no command {args[0]!r} in {shown}. Its commands:")
                 )
-                for line in [first, *(e.help() for e in group.entries.values())]:
+                for line in [first, *(f"- {e.help()}" for e in group.entries.values())]:
                     reply(line)
             return
         if args == ("?",):
-            reply(entry.help())
+            reply(f"Use: {entry.help()}")
             return
         try:
             values = entry.arguments(args)
