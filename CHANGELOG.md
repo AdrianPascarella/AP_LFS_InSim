@@ -13,6 +13,10 @@
 - Fixed: as host, `Commands` could run a notice of LFS as a command of this computer if it started
   with one ("!quit connected", for someone called "!quit"), since 0.9.2. System messages are now
   read as commands only when LFS is in no server, neither as host nor as a guest.
+- Fixed: the arguments of a chat command were all given as text, unchecked, when one annotation
+  could not be read (`Command` imported under `TYPE_CHECKING`, with annotations kept as text), and
+  for a `functools.partial`. Now each argument is read on its own; one whose own annotation cannot
+  be read is still text, and a warning in the log says so.
 
 ## 0.9.2
 

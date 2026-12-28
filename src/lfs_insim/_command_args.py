@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import functools
 import inspect
+import logging
 import math
+import sys
 import typing
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, get_args
+
+log = logging.getLogger("lfs_insim")
 
 
 @dataclass(frozen=True)
@@ -80,10 +85,57 @@ class Param:
             raise Misuse(f"{self.name} must be {self.arg.expected}, not {shown!r}") from None
 
 
+def _signature(handler: Callable[..., Any]) -> inspect.Signature:
+    if sys.version_info >= (3, 14):  # annotations are read now: one that cannot be must not raise
+        import annotationlib
+
+        return inspect.signature(handler, annotation_format=annotationlib.Format.FORWARDREF)
+    return inspect.signature(handler)
+
+
+def _names_of(handler: Any) -> dict[str, Any]:
+    """The module's names where the function was written, to read annotations kept as text."""
+    while True:
+        if isinstance(handler, functools.partial):
+            handler = handler.func
+        elif inspect.ismethod(handler):
+            handler = handler.__func__
+        elif hasattr(handler, "__wrapped__"):
+            handler = handler.__wrapped__
+        elif hasattr(handler, "__globals__"):
+            return dict(handler.__globals__)
+        elif inspect.isfunction(type(handler).__call__):
+            handler = type(handler).__call__  # an object that can be called
+        else:
+            return dict(vars(sys.modules.get(getattr(handler, "__module__", ""), object)))
+
+
+def _resolved(name: str, param: inspect.Parameter, names: dict[str, Any]) -> Any:
+    """The type of an argument, read on its own: another annotation that cannot be read (Command
+    imported under TYPE_CHECKING) does not matter. Its own is then text, with a warning."""
+    if param.annotation is param.empty:
+        return str
+
+    def holder() -> None: ...
+
+    holder.__annotations__ = {param.name: param.annotation}
+    try:
+        return typing.get_type_hints(holder, names, include_extras=True)[param.name]
+    except Exception as error:
+        log.warning(
+            "command %s: the annotation of %s cannot be read (%s), so its words are given as they"
+            " are, unchecked; import its type outside TYPE_CHECKING, at the top of the module",
+            name,
+            param.name,
+            error,
+        )
+        return str
+
+
 def read_params(name: str, handler: Callable[..., Any]) -> list[Param] | None:
     """The arguments of a command function; None if it takes only the Command (any words)."""
     try:
-        signature = inspect.signature(handler)
+        signature = _signature(handler)
     except (TypeError, ValueError):
         return None  # a builtin without a signature
     params = list(signature.parameters.values())
@@ -91,10 +143,7 @@ def read_params(name: str, handler: Callable[..., Any]) -> list[Param] | None:
         raise TypeError(f"{name}: the function needs a first parameter for the Command")
     if params[0].kind is params[0].VAR_POSITIONAL:
         return None  # like print(*args): it takes the Command and nothing is checked
-    try:
-        hints = typing.get_type_hints(handler, include_extras=True)
-    except Exception:
-        hints = {}
+    names = _names_of(handler)
     result: list[Param] = []
     for param in params[1:]:
         if param.kind is param.VAR_KEYWORD:
@@ -103,7 +152,7 @@ def read_params(name: str, handler: Callable[..., Any]) -> list[Param] | None:
             if param.default is param.empty:
                 raise TypeError(f"{name}: {param.name} must have a default (it is not a word)")
             continue
-        kind = hints.get(param.name, str)
+        kind = _resolved(name, param, names)
         arg = _arg_of(kind)
         if arg is None:
             if typing.get_origin(kind) is Annotated:

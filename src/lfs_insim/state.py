@@ -139,7 +139,7 @@ class Roster(Plugin):
 
     @property
     def _in_no_server(self) -> bool:
-        """LFS is neither a host nor a guest: only then may a replay be loaded. False until known."""
+        """Neither host nor guest: only then may a replay be loaded. False until LFS says."""
         return self._host is False and not self._guest
 
     async def _connected(self) -> None:
