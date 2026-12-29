@@ -204,6 +204,21 @@ def test_an_on_disconnect_may_wait_for_a_task_that_closes(
     assert "close() returns before the closing ends" in caplog.text
 
 
+def test_closing_as_a_connection_completes_is_not_a_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The connection may complete between close() and the end of the task that was opening it.
+    async def test(lfs: FakeLFS, insim: InSim) -> None:
+        for steps in range(12):  # one of these is the moment
+            async with InSim(port=lfs.port) as closed_soon:
+                for _ in range(steps):
+                    await asyncio.sleep(0)
+                await closed_soon.close()
+
+    run(test)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
 # connect() again (P-0119)
 
 

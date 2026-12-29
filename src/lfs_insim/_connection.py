@@ -388,6 +388,8 @@ class InSim(StopsOnError):
         """Keep the connection up; an error that trying again will not mend closes the InSim."""
         try:
             await self._keep_connected()
+        except Closing:
+            pass  # close() came as the connection completed: it is under way, and no failure
         except Exception as error:
             log.error("closing: cannot connect to LFS at %s:%d: %r", self.host, self.port, error)
             self._failure = error
