@@ -47,14 +47,14 @@
 | IS_III | ⬇ | ✔ | S25 | H/P | un invitado escribe `/i hola` → `IS_III` (UCID 1, `Msg`) en el InSim del servidor |
 | IS_IPB | ⬍ | ✔ | S25 | H | `TINY_IPB` y enviado (ban de 192.0.2.1, releído y quitado) en el InSim del servidor; como invitado admin, sin respuesta (S24) |
 | IS_ISI | ⬆ | ✔ | todas | A | conectar (flags, `Interval`, prefijo, contraseña de admin) |
-| IS_ISM | ⬇ | ✔ | S12, S19, S24, S25 | H/G | `Host` 1 en el InSim del servidor alojado (S25); `Host` 0 en el del juego, invitado admin (S24) |
+| IS_ISM | ⬇ | ✔ | S12, S19, S24, S25 | H/G | `Host` 1 en el InSim del servidor alojado (S25); `Host` 0 en el del juego, invitado admin (S24); con una repetición multijugador cargada, `Host` 0 y `HName` vacío, como en un jugador (0.8D, 2026-12-30) |
 | IS_JRR | ⬆ | ✔ | S29 | P | `ISF.REQ_JOIN`: la petición llega como `IS_NPL` con `NumP` 0; `JRR.REJECT` → no entra; `JRR.SPAWN` → `IS_NPL` (S29). Mover un coche (`JRR.RESET`), sin probar |
 | IS_LAP | ⬇ | ✔ | S12, S24 | A | `LTime` ~1:40 en BL1, `LapsDone` (S24; también la registra streamer-project, S21) |
 | IS_MAL | ⬍ | ✔ | S12, S24, S25 | H | enviado como invitado admin (S24) y como anfitrión (S25): cambia la lista, releída y restaurada |
 | IS_MCI | ⬇ | ✔ | S12, S18 | A | `ISF.MCI`; unidades de velocidad y posición comprobadas (S18) |
 | IS_MOD | ⬆ | ✖ | — | A | cambiar resolución / ventana (cuidado: cambia la pantalla del usuario) |
 | IS_MSL | ⬆ | ✔ | S12, S19 | A | vuelve como `IS_MSO`; solo lo ve este ordenador (S19) |
-| IS_MSO | ⬇ | ✔ | S12, S19 | A/G | chat; `USER`, `O`, `PREFIX`; falta `ISF.MSO_COLS` |
+| IS_MSO | ⬇ | ✔ | S12, S19 | A/G | chat; `USER`, `O`, `PREFIX`; falta `ISF.MSO_COLS`. Avisos de LFS grabados en una repetición: `SYSTEM`, `UCID` 0, `TextStart` 0 y el apodo delante, sin colores («<apodo> se conectó (<usuario>)»); la lista de un grupo de `Commands` vuelve una vez y no se ejecuta, también en una repetición (0.8D, 2026-12-30) |
 | IS_MST | ⬆ | ✔ | S12, S18 | A | mensaje y comando (`/ai`, `/end`, `/mpr`) |
 | IS_MSX | ⬆ | ✔ | S12 | A | mensaje largo |
 | IS_MTC | ⬆ | ✔ | S18, S19, S24, S25 | H/P | desde el InSim del servidor: a todos (255, visto en el juego) y a una conexión (S25); como invitado, «only for multiplayer hosts» |
