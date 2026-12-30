@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.3 (not published yet)
+## 0.9.3
 
 - Fixed: `Commands` could take its own answers for commands, since 0.9.2 on this computer and
   before it as a guest. LFS gives a program its messages back, so `!quit ?` ran a `quit` without a
